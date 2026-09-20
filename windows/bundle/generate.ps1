@@ -13,9 +13,9 @@
 param(
     [string] $Config = 'config.yaml',
     [string] $Output = 'mediamtx.yml',
-    # Use when this ffmpeg build lacks mjpeg_cuvid; falls back to CPU MJPEG
-    # decoding. setup.ps1 tells you whether you need it.
-    [switch] $NoHwMjpeg
+    # Decode MJPEG on the CPU by default. Opt into GPU decoding with
+    # -NoHwMjpeg:$false. H.264 encoding still uses the configured encoder.
+    [switch] $NoHwMjpeg = $true
 )
 
 $ErrorActionPreference = 'Stop'

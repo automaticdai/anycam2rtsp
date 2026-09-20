@@ -81,7 +81,7 @@ Nothing is installed system-wide. Everything lands inside this folder.
 | `.\setup.ps1` | venv, package, ffmpeg + MediaMTX into `bin\` |
 | `.\devices.ps1` | List DirectShow cameras (`-Raw` for ffmpeg's full output) |
 | `.\configure.ps1` | Write `config.yaml` from detected cameras (`-Choose` to pick) |
-| `.\generate.ps1` | Build `mediamtx.yml` (`-NoHwMjpeg` for CPU MJPEG decode) |
+| `.\generate.ps1` | Build `mediamtx.yml` with CPU MJPEG decode (GPU opt-in: `-NoHwMjpeg:$false`) |
 | `.\start.ps1` | Run the server |
 | `.\firewall.ps1` | Allow inbound TCP 8554 (needs administrator) |
 

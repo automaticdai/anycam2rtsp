@@ -129,8 +129,7 @@ if ($NoProbe) {
 
 # --- 4. generate ----------------------------------------------------------
 Write-Step 'Generating mediamtx.yml'
-$generateArgs = @()
-if (-not $useHardwareDecode) { $generateArgs += '-NoHwMjpeg' }
+$generateArgs = @{ NoHwMjpeg = -not $useHardwareDecode }
 & (Join-Path $Root 'generate.ps1') @generateArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host ''

@@ -40,9 +40,15 @@ def build_capture_command(camera: CameraConfig, rtsp_url: str, *,
     argv += ["-c:v", e.codec, "-preset", e.preset, "-tune", e.tune,
              "-b:v", e.bitrate, "-bf", "0", "-g", str(e.gop)]
     if e.codec.endswith("_nvenc"):
-        argv += ["-rc", "cbr", "-delay", "0"]
+        # Explicitly prevent encoder lookahead and frame reordering queues.
+        argv += ["-rc", "cbr", "-delay", "0",
+                 "-rc-lookahead", "0", "-zerolatency", "1",
+                 # FFmpeg evaluates this expression in bits: one frame's
+                 # bitrate budget, rather than its larger default VBV.
+                 "-maxrate", e.bitrate, "-bufsize", f"{e.bitrate}/{v.fps}"]
 
-    argv += ["-f", "rtsp", "-rtsp_transport", "tcp", rtsp_url]
+    argv += ["-flush_packets", "1", "-muxdelay", "0",
+             "-f", "rtsp", "-rtsp_transport", "tcp", rtsp_url]
     return argv
 
 

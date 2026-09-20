@@ -23,6 +23,15 @@ without a hardware accelerator, which is cheap for one or two 1080p30 streams
 and is the documented fallback when NVDEC is not exposed. Requesting NVDEC is a
 possible optimisation, not something this code does today.
 
+The publisher disables B-frames, NVENC lookahead and reordering delay, uses a
+one-frame NVENC rate-control buffer, and requests immediate packet flushing
+with zero mux delay. The smaller rate-control buffer can reduce quality on
+complex frames at the same bitrate. The receiver disables
+RTSP reordering and keeps only the latest decoded frame. These settings avoid
+software buffering where possible; they do not establish camera-to-consumer
+latency, which still needs the optical calibration below. Each additional
+consumer must also configure its own buffering for low latency.
+
 ## Windows side
 
 Everything that runs on the camera machine lives in

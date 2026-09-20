@@ -55,12 +55,18 @@ def test_encoder_flags_match_spec():
     assert pair_follows(argv, "-g", "30")
     assert pair_follows(argv, "-rc", "cbr")
     assert pair_follows(argv, "-delay", "0")
+    assert pair_follows(argv, "-rc-lookahead", "0")
+    assert pair_follows(argv, "-zerolatency", "1")
+    assert pair_follows(argv, "-maxrate", "8M")
+    assert pair_follows(argv, "-bufsize", "8M/30")
 
 
 def test_output_is_rtsp_over_tcp():
     argv = build_capture_command(dshow_cam(), URL)
     assert pair_follows(argv, "-f", "rtsp")
     assert pair_follows(argv, "-rtsp_transport", "tcp")
+    assert pair_follows(argv, "-flush_packets", "1")
+    assert pair_follows(argv, "-muxdelay", "0")
     assert argv[-1] == URL
 
 
@@ -76,6 +82,10 @@ def test_nvenc_only_flags_omitted_for_software_encoder():
     argv = build_capture_command(cam, URL)
     assert "-rc" not in argv
     assert "-delay" not in argv
+    assert "-rc-lookahead" not in argv
+    assert "-zerolatency" not in argv
+    assert "-maxrate" not in argv
+    assert "-bufsize" not in argv
     assert pair_follows(argv, "-preset", "ultrafast")
     assert pair_follows(argv, "-tune", "zerolatency")
 
