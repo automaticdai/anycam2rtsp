@@ -21,9 +21,14 @@ def _serve_config(args: argparse.Namespace) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     out = write_mediamtx_config(config, out_path,
-                                hw_mjpeg_decode=not args.no_hw_mjpeg)
-    print(f"wrote {out} ({len(config.cameras)} camera(s))")
-    print(f"run on Windows:  mediamtx.exe {out}")
+                                hw_mjpeg_decode=not args.no_hw_mjpeg,
+                                host=args.host)
+    count = sum(1 for c in config.cameras if c.host == args.host)
+    print(f"wrote {out} ({count} camera(s))")
+    if args.host:
+        print(f"run on {args.host}:  ./mediamtx {out.name}")
+    else:
+        print(f"run on Windows:  mediamtx.exe {out}")
     return 0
 
 
@@ -31,8 +36,15 @@ def _watch(args: argparse.Namespace) -> int:
     from .client import MultiCameraClient
 
     config = load_config(args.config)
-    host = args.host or discover_windows_host()
-    print(f"connecting to {host}:{config.server.rtsp_port}")
+    # Only discover the Windows host if some camera is served by it: a
+    # config of Pi cameras alone must work where the default route is
+    # meaningless (on a Pi, or with WSL mirrored networking).
+    host = args.host
+    if host is None and any(c.host is None for c in config.cameras):
+        host = discover_windows_host()
+    hosts = sorted({c.host or host for c in config.cameras})
+    print(f"connecting to {', '.join(hosts)} on port "
+          f"{config.server.rtsp_port}")
 
     with MultiCameraClient(config, host) as client:
         try:
@@ -70,12 +82,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--output", default="mediamtx.yml")
     p.add_argument("--no-hw-mjpeg", action="store_true",
                    help="fall back to CPU MJPEG decode (no mjpeg_cuvid)")
+    p.add_argument("--host", default=None,
+                   help="render the cameras whose 'host' is this value "
+                        "(default: cameras without a host, i.e. Windows)")
     p.set_defaults(func=_serve_config)
 
     p = sub.add_parser("watch", help="consume streams in WSL and print stats")
     p.add_argument("-c", "--config", default="config.yaml")
     p.add_argument("--host", default=None,
-                   help="Windows host (default: discover from default route)")
+                   help="Windows host, for cameras without their own 'host' "
+                        "(default: discover from default route)")
     p.add_argument("--interval", type=float, default=2.0)
     p.set_defaults(func=_watch)
 

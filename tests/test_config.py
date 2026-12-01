@@ -148,3 +148,65 @@ def test_rejects_camera_id_with_invalid_characters(tmp_path):
     text = VALID.replace("id: cam0", "id: cam 0")
     with pytest.raises(ConfigError, match="cam 0"):
         load_config(write(tmp_path, text))
+
+
+PI = """
+cameras:
+  - id: cm4
+    host: 192.168.0.18
+    source: {type: rpiCamera, mode: "1640:1232", hflip: true}
+    video: {width: 1280, height: 960, fps: 30}
+    encode: {bitrate: 4M, gop: 30}
+"""
+
+
+def test_loads_rpicamera_with_host_and_mode(tmp_path):
+    cam = load_config(write(tmp_path, PI)).cameras[0]
+    assert cam.host == "192.168.0.18"
+    assert cam.source.type == "rpiCamera"
+    assert cam.source.mode == "1640:1232"
+    assert cam.source.hflip is True
+    assert cam.source.vflip is False
+
+
+def test_host_defaults_to_none(tmp_path):
+    assert load_config(write(tmp_path, VALID)).cameras[0].host is None
+
+
+def test_rejects_device_on_rpicamera(tmp_path):
+    text = PI.replace("type: rpiCamera,", "type: rpiCamera, device: x,")
+    with pytest.raises(ConfigError, match="'device'.*rpiCamera"):
+        load_config(write(tmp_path, text))
+
+
+def test_rejects_rpicamera_options_on_dshow(tmp_path):
+    text = VALID.replace('device: "Logitech BRIO"}',
+                         'device: "Logitech BRIO", mode: "1:1"}')
+    with pytest.raises(ConfigError, match="mode"):
+        load_config(write(tmp_path, text))
+
+
+def test_rejects_unknown_source_key(tmp_path):
+    text = PI.replace('mode: "1640:1232"', 'mdoe: "1640:1232"')
+    with pytest.raises(ConfigError, match="mdoe"):
+        load_config(write(tmp_path, text))
+
+
+def test_rejects_empty_host(tmp_path):
+    text = PI.replace("host: 192.168.0.18", 'host: ""')
+    with pytest.raises(ConfigError, match="host"):
+        load_config(write(tmp_path, text))
+
+
+def test_rejects_rpicamera_without_host(tmp_path):
+    """Without a host it would render into the Windows mediamtx.yml, which
+    cannot serve it and (v1.9.3) rejects the moq key, taking every camera
+    down with it."""
+    text = PI.replace("    host: 192.168.0.18\n", "")
+    with pytest.raises(ConfigError, match="host"):
+        load_config(write(tmp_path, text))
+
+
+def test_host_is_stripped(tmp_path):
+    text = PI.replace("host: 192.168.0.18", 'host: " 192.168.0.18 "')
+    assert load_config(write(tmp_path, text)).cameras[0].host == "192.168.0.18"

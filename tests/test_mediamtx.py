@@ -56,3 +56,71 @@ def test_unused_protocols_are_disabled_but_webrtc_stays_on():
     assert doc["hls"] is False
     assert doc["srt"] is False
     assert doc["webrtc"] is True
+
+
+import pytest
+
+from anycam2rtsp.config import ConfigError
+from anycam2rtsp.mediamtx import NoCamerasForHostError, parse_bitrate
+
+
+def pi_camera(cam_id="cm4", host="192.168.0.18", mode="1640:1232"):
+    return CameraConfig(
+        id=cam_id, host=host,
+        source=SourceConfig(type="rpiCamera", mode=mode),
+        video=VideoConfig(1280, 960, 30),
+        encode=EncodeConfig(bitrate="4M", gop=30))
+
+
+def mixed_config(*pis):
+    windows = CameraConfig(id="cam0",
+                           source=SourceConfig(type="dshow", device="Cam"),
+                           video=VideoConfig(), encode=EncodeConfig())
+    return AppConfig(server=ServerConfig(rtsp_port=8554),
+                     cameras=(windows, *pis), client=ClientConfig())
+
+
+def test_parse_bitrate():
+    assert parse_bitrate("4M") == 4_000_000
+    assert parse_bitrate("800k") == 800_000
+    assert parse_bitrate("4000000") == 4_000_000
+    assert parse_bitrate("1.5M") == 1_500_000
+    with pytest.raises(ConfigError):
+        parse_bitrate("fast")
+
+
+def test_rpicamera_path_uses_native_source():
+    doc = yaml.safe_load(render_mediamtx_config(
+        mixed_config(pi_camera()), host="192.168.0.18"))
+    assert doc["paths"]["cm4"] == {
+        "source": "rpiCamera",
+        "rpiCameraWidth": 1280, "rpiCameraHeight": 960, "rpiCameraFPS": 30,
+        "rpiCameraBitrate": 4000000, "rpiCameraIDRPeriod": 30,
+        "rpiCameraMode": "1640:1232",
+        "rpiCameraHFlip": False, "rpiCameraVFlip": False,
+    }
+    assert doc["moq"] is False
+
+
+def test_rpicamera_without_mode_omits_the_key():
+    doc = yaml.safe_load(render_mediamtx_config(
+        mixed_config(pi_camera(mode=None)), host="192.168.0.18"))
+    assert "rpiCameraMode" not in doc["paths"]["cm4"]
+
+
+def test_default_render_skips_cameras_with_a_host():
+    doc = yaml.safe_load(render_mediamtx_config(mixed_config(pi_camera())))
+    assert list(doc["paths"]) == ["cam0"]
+    assert "moq" not in doc
+
+
+def test_host_filter_selects_only_that_hosts_cameras():
+    cfg = mixed_config(pi_camera(),
+                       pi_camera("zero2", "192.168.0.24", "1296:972"))
+    doc = yaml.safe_load(render_mediamtx_config(cfg, host="192.168.0.24"))
+    assert list(doc["paths"]) == ["zero2"]
+
+
+def test_host_with_no_cameras_is_an_error():
+    with pytest.raises(NoCamerasForHostError):
+        render_mediamtx_config(mixed_config(pi_camera()), host="nope")

@@ -304,3 +304,43 @@ def test_monitor_survives_a_per_camera_exception(caplog):
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert any("cam0" in r.getMessage() for r in warnings)
     assert any(r.exc_info for r in warnings)
+
+
+import dataclasses
+
+import pytest
+
+
+def with_pi(cfg, pi_only=False):
+    pi = CameraConfig(id="cm4", host="192.168.0.18",
+                      source=SourceConfig(type="rpiCamera"),
+                      video=VideoConfig(), encode=EncodeConfig())
+    cams = (pi,) if pi_only else (*cfg.cameras, pi)
+    return dataclasses.replace(cfg, cameras=cams)
+
+
+def test_camera_host_overrides_the_default_host():
+    seen = []
+
+    def opener(url, options):
+        seen.append(url)
+        return FakeContainer()
+
+    with MultiCameraClient(with_pi(app_config(1)), host="172.30.64.1",
+                           opener=opener):
+        wait_for(lambda: len(set(seen)) >= 2)
+
+    assert "rtsp://172.30.64.1:8554/cam0" in seen
+    assert "rtsp://192.168.0.18:8554/cm4" in seen
+
+
+def test_default_host_may_be_none_when_every_camera_has_one():
+    with MultiCameraClient(with_pi(app_config(1), pi_only=True), host=None,
+                           opener=lambda u, o: FakeContainer()) as client:
+        assert client.camera_ids == ("cm4",)
+
+
+def test_missing_default_host_is_an_error_when_a_camera_needs_it():
+    with pytest.raises(ValueError, match="cam0"):
+        MultiCameraClient(with_pi(app_config(1)), host=None,
+                          opener=lambda u, o: FakeContainer())

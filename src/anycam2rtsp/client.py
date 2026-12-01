@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .config import AppConfig
+from .config import AppConfig, CameraConfig
 from .frame import Frame
 from .receiver import CameraReceiver, default_opener
 from .stats import StreamStats
@@ -21,9 +21,16 @@ class MultiCameraClient:
     affects only its own receiver, buffer, watchdog and backoff.
     """
 
-    def __init__(self, config: AppConfig, host: str, *,
+    def __init__(self, config: AppConfig, host: str | None, *,
                  opener: Callable[[str, dict[str, str]], Any] = default_opener,
                  monitor_interval_s: float = 0.25) -> None:
+        # `host` is the default for cameras without their own `host` (the
+        # Windows machine). It may be None only if no camera needs it.
+        needs_default = [c.id for c in config.cameras if c.host is None]
+        if host is None and needs_default:
+            raise ValueError(
+                f"no default host given, but these cameras have no 'host' "
+                f"of their own: {', '.join(needs_default)}")
         self._config = config
         self._host = host
         self._monitor_interval_s = monitor_interval_s
@@ -31,7 +38,7 @@ class MultiCameraClient:
         self._monitor: threading.Thread | None = None
         self._receivers: dict[str, CameraReceiver] = {
             cam.id: CameraReceiver(
-                cam.id, self._url(cam.id), config.client, opener=opener)
+                cam.id, self._url(cam), config.client, opener=opener)
             for cam in config.cameras
         }
         # Tracks, per camera, when the monitor last called force_reconnect()
@@ -43,8 +50,9 @@ class MultiCameraClient:
         # of reporting staleness truthfully.
         self._last_forced_ns: dict[str, int] = {}
 
-    def _url(self, camera_id: str) -> str:
-        return f"rtsp://{self._host}:{self._config.server.rtsp_port}/{camera_id}"
+    def _url(self, camera: CameraConfig) -> str:
+        host = camera.host or self._host
+        return f"rtsp://{host}:{self._config.server.rtsp_port}/{camera.id}"
 
     @property
     def camera_ids(self) -> tuple[str, ...]:

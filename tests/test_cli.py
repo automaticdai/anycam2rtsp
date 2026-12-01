@@ -115,3 +115,63 @@ def test_module_invocation_runs_main_and_propagates_exit_code(tmp_path):
 
     assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "at least one camera" in proc.stderr
+
+
+PI_CONFIG = CONFIG + """
+  - id: cm4
+    host: 192.168.0.18
+    source: {type: rpiCamera, mode: "1640:1232"}
+    video: {width: 1280, height: 960, fps: 30}
+    encode: {bitrate: 4M, gop: 30}
+"""
+
+
+def test_serve_config_host_flag_writes_pi_config(tmp_path):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(PI_CONFIG)
+    out = tmp_path / "pi.yml"
+
+    assert main(["serve-config", "-c", str(cfg), "-o", str(out),
+                 "--host", "192.168.0.18"]) == 0
+    assert list(yaml.safe_load(out.read_text())["paths"]) == ["cm4"]
+
+    assert main(["serve-config", "-c", str(cfg), "-o", str(out),
+                 "--host", "nope"]) == 2
+
+
+def test_watch_skips_discovery_when_every_camera_has_a_host(tmp_path,
+                                                            monkeypatch):
+    import anycam2rtsp.cli as cli
+    import anycam2rtsp.client as client_mod
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("""
+cameras:
+  - id: cm4
+    host: 192.168.0.18
+    source: {type: rpiCamera}
+""")
+
+    def no_discovery():
+        raise AssertionError("discovery must not run")
+
+    seen = {}
+
+    class StubClient:
+        def __init__(self, config, host, **kwargs):
+            seen["host"] = host
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def stats(self):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "discover_windows_host", no_discovery)
+    monkeypatch.setattr(client_mod, "MultiCameraClient", StubClient)
+
+    assert main(["watch", "-c", str(cfg), "--interval", "0"]) == 0
+    assert seen == {"host": None}

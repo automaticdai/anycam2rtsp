@@ -80,6 +80,37 @@ capture, which happens on Windows.
 The Windows host is discovered at runtime from the default route. Never
 hardcode it: WSL's address changes across restarts.
 
+## Raspberry Pi CSI cameras
+
+A Pi camera is a camera with `source.type: rpiCamera` and a `host`. The Pi runs
+its own MediaMTX (v1.21+) with MediaMTX's built-in `rpiCamera` source. That
+source captures through libcamera and encodes on the Pi's hardware H.264
+encoder, so the Pi needs no ffmpeg and no anycam2rtsp install. See
+[`config.pi.example.yaml`](config.pi.example.yaml).
+
+    - id: cm4
+      host: 192.168.0.18                            # where this camera's MediaMTX runs
+      source: {type: rpiCamera, mode: "1640:1232"}  # optional: mode, hflip, vflip
+      video:  {width: 1280, height: 960, fps: 30}
+      encode: {bitrate: 4M, gop: 30}                # codec/preset/tune don't apply
+
+`mode` is the libcamera sensor mode. Set it to the sensor's full-FOV binned
+mode (IMX219 `1640:1232`, OV5647 `1296:972`). Otherwise libcamera may pick a
+cropped mode for your output size.
+
+Render each Pi's file in WSL, copy it across and run it:
+
+    anycam2rtsp serve-config -c config.yaml -o cm4.yml --host 192.168.0.18
+    scp cm4.yml rpi-cm4:mediamtx/ && ssh rpi-cm4 'cd mediamtx && ./mediamtx cm4.yml'
+
+Plain `serve-config` renders only the cameras without a `host`, so Pi cameras
+can share a `config.yaml` with Windows cameras without changing the Windows
+side. The client reads each camera from its own `host`. `watch` skips Windows
+host discovery when every camera has one. A browser on your LAN can view a Pi
+camera at `http://<pi>:8889/<id>`.
+
+Only one program can use a Pi camera at a time.
+
 ## Reading the stats
 
     cam0     ok       frames=212      dropped=211      reconnects=0    age= 0.002s depth=1
@@ -126,7 +157,7 @@ behind or the system needs to survive unattended.
 
 ## Testing
 
-    pytest tests -m "not integration"   # 103 tests, no hardware needed
+    pytest tests -m "not integration"   # 122 tests, no hardware needed
     pytest tests -m integration         # 5 tests, needs ffmpeg + mediamtx, no camera
 
 The integration tier drives real ffmpeg, MediaMTX and PyAV against a synthetic

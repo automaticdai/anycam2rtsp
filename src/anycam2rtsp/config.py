@@ -8,7 +8,11 @@ from typing import TypeVar
 
 import yaml
 
-VALID_SOURCE_TYPES = {"dshow", "lavfi"}
+VALID_SOURCE_TYPES = {"dshow", "lavfi", "rpiCamera"}
+
+# Source keys that only one source type understands. Anything else given
+# for the wrong type is a config mistake, not something to ignore silently.
+_RPICAMERA_ONLY = ("mode", "hflip", "vflip")
 
 # Conservative charset for a camera id: it flows unchecked into a MediaMTX
 # path key, a publish URL and a consume URL, so anything that could upset
@@ -58,6 +62,11 @@ def _construct(cls: type[_T], raw: dict, section: str, **fixed) -> _T:
 class SourceConfig:
     type: str
     device: str | None = None
+    # rpiCamera only: libcamera sensor mode ("width:height[:bits[:packing]]"),
+    # which picks the sensor's field of view independently of output size.
+    mode: str | None = None
+    hflip: bool = False
+    vflip: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +109,9 @@ class CameraConfig:
     source: SourceConfig
     video: VideoConfig
     encode: EncodeConfig
+    # Machine whose MediaMTX serves this camera. None means the Windows host,
+    # which is discovered at runtime rather than written down.
+    host: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,20 +131,47 @@ def _camera(raw: dict) -> CameraConfig:
             f"letters, digits, underscores, and hyphens (it becomes a "
             f"MediaMTX path key and part of a publish/consume URL)")
     src = raw.get("source") or {}
-    stype = src.get("type")
+    stype = src.get("type") if isinstance(src, dict) else None
     if stype not in VALID_SOURCE_TYPES:
         raise ConfigError(
             f"camera {cam_id}: unknown source type {stype!r}; "
             f"expected one of {sorted(VALID_SOURCE_TYPES)}")
-    if stype == "dshow" and not src.get("device"):
+    source = _construct(SourceConfig, src, f"camera {cam_id} source")
+    if stype == "dshow" and not source.device:
         raise ConfigError(f"camera {cam_id}: dshow source requires 'device'")
+    if stype != "dshow" and "device" in src:
+        raise ConfigError(
+            f"camera {cam_id}: 'device' is only valid for dshow sources, "
+            f"not {stype}")
+    misplaced = [k for k in _RPICAMERA_ONLY if k in src]
+    if stype != "rpiCamera" and misplaced:
+        raise ConfigError(
+            f"camera {cam_id}: {misplaced} only valid for rpiCamera sources, "
+            f"not {stype}")
+
+    host = raw.get("host")
+    if "host" in raw:
+        if not isinstance(host, str) or not host.strip():
+            raise ConfigError(
+                f"camera {cam_id}: 'host' must be a non-empty hostname or "
+                f"address; got {host!r}")
+        host = host.strip()
+    elif stype == "rpiCamera":
+        # Without a host it would be rendered into the Windows mediamtx.yml,
+        # which cannot serve it -- and the pinned v1.9.3 rejects the whole
+        # file, taking every Windows camera down with it.
+        raise ConfigError(
+            f"camera {cam_id}: rpiCamera cameras must set 'host' (the Pi "
+            f"that runs their MediaMTX)")
+
     return CameraConfig(
         id=str(cam_id),
-        source=SourceConfig(type=stype, device=src.get("device")),
+        source=source,
         video=_construct(VideoConfig, raw.get("video") or {},
                          f"camera {cam_id} video"),
         encode=_construct(EncodeConfig, raw.get("encode") or {},
                           f"camera {cam_id} encode"),
+        host=host,
     )
 
 

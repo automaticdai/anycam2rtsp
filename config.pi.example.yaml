@@ -1,0 +1,30 @@
+# Raspberry Pi CSI cameras. Each Pi runs its own MediaMTX (v1.21+) with the
+# built-in rpiCamera source, so no ffmpeg is needed on the Pi.
+#
+#   anycam2rtsp serve-config -c config.pi.example.yaml -o cm4.yml --host 192.168.0.18
+#   scp cm4.yml rpi-cm4:mediamtx/ && ssh rpi-cm4 'cd mediamtx && ./mediamtx cm4.yml'
+#
+# Cameras may sit in the same file as Windows (dshow) cameras: plain
+# `serve-config` renders only the cameras without a `host`.
+server:
+  rtsp_port: 8554
+
+cameras:
+  - id: cm4
+    host: 192.168.0.18
+    # Sensor mode 1640:1232 is the IMX219's full field of view, binned. Without
+    # it, libcamera picks a cropped 1080p mode for this output size.
+    source: {type: rpiCamera, mode: "1640:1232"}
+    video:  {width: 1280, height: 960, fps: 30}
+    encode: {bitrate: 4M, gop: 30}
+
+  - id: zero2
+    host: 192.168.0.24
+    # Full-FOV binned mode of the OV5647.
+    source: {type: rpiCamera, mode: "1296:972"}
+    video:  {width: 1280, height: 960, fps: 30}
+    encode: {bitrate: 4M, gop: 30}
+
+client:
+  watchdog_timeout_s: 2.0
+  backoff: {initial_s: 0.2, factor: 2.0, max_s: 5.0}
